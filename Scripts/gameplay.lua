@@ -14,6 +14,10 @@ local keypads, keypadsDirty = {}, true
 local gameplayStatics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
 local dialogFunctions = StaticFindObject("/Script/Dialog.Default__DialogFunctions")
 local f4 = {KeyName = FName("F4")}
+local noclipKey, noclipHeld = {KeyName = FName("Tilde")}, false
+local restoreVisionsKey, restoreVisionsHeld = {KeyName = FName("Slash")}, false
+local leftShift, rightShift = {KeyName = FName("LeftShift")}, {KeyName = FName("RightShift")}
+local mathLib = StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
 
 local function valid(o) return o and o:IsValid() end
 local dialogIDFields = {}
@@ -30,13 +34,25 @@ local function notice(message)
 end
 G.notify = notice
 safety.run("Phaser load", function() G.phaser = assert(loadfile(D.root .. "/Scripts/phaser.lua"))()(G) end)
+function G.disableNoclip()
+    local flight = G.noclip
+    if not flight then return end
+    if valid(flight.pawn) then flight.pawn:SetActorEnableCollision(flight.collision) end
+    if valid(flight.movement) then
+        flight.movement:StopMovementImmediately()
+        flight.movement:SetMovementMode(flight.mode, flight.customMode)
+    end
+    G.noclip, S.noclip = nil, false
+    if G.chunks then G.chunks.release() end
+end
 local function context()
     if not valid(pc) then pc = UE.GetPlayerController() end
     if not valid(pc) then return false end
     local world = pc:GetWorld()
     if not valid(world) then return false end
     local name = world:GetFullName()
-    if name ~= worldName then
+    if name ~= worldName or not valid(gm) then
+        if G.noclip and G.noclip.world ~= name then G.disableNoclip() end
         safety.reset()
         worldName, targets, dirty, refreshAt = name, {}, true, 0
         keypad, keypadCode, keypadUntil = nil, nil, nil
@@ -46,6 +62,77 @@ local function context()
         gm = world.AuthorityGameMode
     end
     return valid(gm) and gm:IsA("/Script/TheObserver.TheObserverGameMode") and gm:IsPlayableLevel()
+end
+
+function G.enableNoclip()
+    if not context() or not S.cheats then return false end
+    local pawn = pc.Pawn
+    if not valid(pawn) or not pawn:IsA("/Script/Camera.FppCharacter") then return false end
+    if G.noclip and valid(G.noclip.pawn) and G.noclip.pawn:GetAddress() == pawn:GetAddress() then return true end
+    G.disableNoclip()
+    local movement = pawn:GetFppCharacterMovementComponent()
+    if not valid(movement) then return false end
+    -- Keep the original state once, including across teleports and F10 reloads.
+    G.noclip = {pawn=pawn, movement=movement, world=worldName,
+        collision=pawn:GetActorEnableCollision(), mode=movement.MovementMode,
+        customMode=movement.CustomMovementMode, speed=movement.MaxWalkSpeed,
+        time=gameplayStatics:GetTimeSeconds(pc)}
+    movement:StopMovementImmediately()
+    movement:SetMovementMode(0, 0)
+    pawn:SetActorEnableCollision(false)
+    S.noclip = true
+    return true
+end
+safety.run("Chunk menu load", function() G.chunks = assert(loadfile(D.root .. "/Scripts/chunks.lua"))()(G) end)
+
+local function updateNoclip()
+    local down = pc:IsInputKeyDown(noclipKey)
+    local pressed = down and not noclipHeld and
+        (pc:IsInputKeyDown(leftShift) or pc:IsInputKeyDown(rightShift))
+    noclipHeld = down
+    local pawn = pc.Pawn
+    local playable = S.cheats and gm:IsGameForeground() and not gm:IsGameMenuShown() and
+        not gm:GetIsDreameaterLoading() and not pc._IsInCutscene and not pc._IsInDialog and
+        not pc._IsInvestigatingObject and valid(pawn) and
+        pawn:IsA("/Script/Camera.FppCharacter") and valid(pc.PlayerCameraManager)
+    if G.noclip and (not S.cheats or not valid(G.noclip.pawn) or not valid(pawn) or
+            G.noclip.pawn:GetAddress() ~= pawn:GetAddress()) then G.disableNoclip() end
+    if not playable then
+        if G.noclip then G.noclip.time = gameplayStatics:GetTimeSeconds(pc) end
+        return
+    end
+    if G.chunks and G.chunks.open then
+        if G.noclip then G.noclip.time = gameplayStatics:GetTimeSeconds(pc) end
+        return
+    end
+    if pressed then
+        if G.noclip then
+            G.disableNoclip()
+            notice("Noclip OFF")
+            return
+        end
+        if not G.enableNoclip() then notice("Noclip unavailable: movement missing"); return end
+        notice("Noclip ON")
+    end
+    local flight = G.noclip
+    if not flight then return end
+    local now = gameplayStatics:GetTimeSeconds(pc)
+    local dt = math.max(0, math.min(now - flight.time, 0.1))
+    flight.time = now
+    if dt == 0 then return end
+    local forward, right = pawn:GetGhostForwardMovement(), pawn:GetGhostRightMovement()
+    local length = math.max(1, math.sqrt(forward*forward + right*right))
+    local distance = flight.speed * dt / length
+    if forward == 0 and right == 0 then return end
+    local rotation = pc.PlayerCameraManager:GetCameraRotation()
+    local f, r = mathLib:GetForwardVector(rotation), mathLib:GetRightVector(rotation)
+    pawn:K2_AddActorWorldOffset({X=(f.X*forward+r.X*right)*distance,
+        Y=(f.Y*forward+r.Y*right)*distance, Z=(f.Z*forward+r.Z*right)*distance}, false, {}, true)
+end
+
+if not S.noclipMapHookInstalled then
+    RegisterLoadMapPreHook(function() G.disableNoclip() end)
+    S.noclipMapHookInstalled = true
 end
 
 local function updateGrabRange()
@@ -254,8 +341,17 @@ local function refreshTargets()
                 rose=true, collectible=true, trigger=false}
         end
     end
+    -- Computer variants share this base and remain usable after inspection.
+    for _, computer in ipairs(FindAllOf("Generic_PC_BP_C") or {}) do
+        if inPlayerWorld(computer) and not seen[computer:GetAddress()] then
+            seen[computer:GetAddress()] = true
+            local item = computer.InteractionItem
+            targets[#targets+1] = {object=valid(item) and item or computer, owner=computer, computer=true}
+        end
+    end
     for _, item in ipairs(FindAllOf("InteractionItemComponent") or {}) do
-        if valid(item) and (item._Collectible or item._ItemType == 1 or item._Movable) and not item._Analized then
+        local rcCar = valid(item) and item:GetItemId():ToString() == "Collectibles_Car"
+        if valid(item) and (rcCar or ((item._Collectible or item._ItemType == 1 or item._Movable) and not item._Analized)) then
             local owner = item:GetOwner()
             if inPlayerWorld(owner) and not owner:IsA("/Script/Engine.Pawn") then
                 local address = owner:GetAddress()
@@ -268,7 +364,7 @@ local function refreshTargets()
                         owner:IsA("/Game/TheObserver/Blueprints/Minigame/NanophagePatientCard.NanophagePatientCard_C"))
                     local anchor = item
                     if connector and valid(owner.Plug) then anchor = owner.Plug end
-                    targets[#targets+1] = {object=anchor, owner=owner, item=item, collectible=collectible,
+                    targets[#targets+1] = {object=anchor, owner=owner, item=item, rcCar=rcCar, collectible=collectible,
                         connector=connector, interactive=not collectible and not connector, trigger=isTrigger(owner)}
                 end
             end
@@ -304,6 +400,38 @@ function G.toggleXray()
     notice(S.xray and "X-ray ON" or "X-ray OFF")
 end
 
+function G.restoreVisions()
+    if not context() or not gm:IsGameForeground() or gm:IsGameMenuShown() or
+            gm:GetIsDreameaterLoading() then return end
+    if not S.cheats then notice("Cheats OFF"); return end
+    local pawn = pc.Pawn
+    local memory, corpse
+    if valid(pawn) and pawn:IsA("/Script/InteractionsModule.InteractionsCharacter") then
+        local trigger = pawn.LastVisualTriggerComp
+        local owner = valid(trigger) and trigger:GetOwner() or nil
+        if valid(owner) and owner:IsA("/Script/TheObserver.DreameaterMinigame") then
+            memory = owner
+        elseif valid(owner) and owner:IsA("/Game/TheObserver/Maps/TenementHouse/Basement/bt_37/Blueprints/HFSDeadBody.HFSDeadBody_C") then
+            corpse, memory = owner, owner.Dreameater
+        end
+        if not valid(memory) or not memory:IsA("/Script/TheObserver.DreameaterMinigame") then
+            memory, corpse = nil, nil
+            local active = pawn._ActiveMinigame
+            if valid(active) and active:IsA("/Script/TheObserver.DreameaterMinigame") then memory = active end
+        end
+    end
+    if memory then
+        memory.WasPlayed = false
+        memory._AlreadyPlayed = false
+        if corpse then memory.DreameaterFinished = false end
+    end
+    gm:SetPlayerInDreameater(false)
+    -- EVisionMode: Ultraviolet = 1, Laser = 2, Night = 3.
+    for mode = 1, 3 do gm:EnableVision(mode) end
+    gm:EnableVisions()
+    notice(memory and "Scanners restored / memory replay reset" or "Scanners restored / no memory target")
+end
+
 local function updateKeypad()
     if keypadsDirty then
         keypads = FindAllOf("DoorUnlockMinigame_BP_C") or {}
@@ -333,8 +461,18 @@ local function updateKeypad()
 end
 
 function G.tick()
-    if not context() then f4HeldSince = nil; return end
-    if not gm:IsGameForeground() then f4HeldSince = nil; return end
+    if not context() then
+        f4HeldSince, noclipHeld, restoreVisionsHeld = nil, false, false
+        if G.chunks then G.chunks.reset() end
+        G.disableNoclip()
+        return
+    end
+    if not gm:IsGameForeground() then
+        f4HeldSince = nil
+        if G.chunks then G.chunks.close() end
+        if G.noclip then G.noclip.time = gameplayStatics:GetTimeSeconds(pc) end
+        return
+    end
     if not pc:IsInputKeyDown(f4) then f4HeldSince, f4Latched = nil, false
     elseif not f4Latched then
         local now = gameplayStatics:GetRealTimeSeconds(pc)
@@ -347,15 +485,45 @@ function G.tick()
             notice(S.cheats and "Cheats ON" or "Cheats OFF")
         end
     end
+    if G.chunks then
+        safety.run("Chunk menu", function()
+            local ok, err = pcall(G.chunks.tick, pc, gm)
+            if not ok then
+                pcall(G.chunks.reset)
+                notice("Chunk menu error: see diagnostics")
+                error(err)
+            end
+        end)
+    end
+    safety.run("Noclip", function()
+        local ok, err = pcall(updateNoclip)
+        if not ok then G.disableNoclip(); error(err) end
+    end)
+    if G.chunks and G.chunks.open then return end
+    local restoreDown = pc:IsInputKeyDown(restoreVisionsKey)
+    local restorePressed = restoreDown and not restoreVisionsHeld and
+        (pc:IsInputKeyDown(leftShift) or pc:IsInputKeyDown(rightShift))
+    restoreVisionsHeld = restoreDown
+    if restorePressed then safety.run("Restore scanners", G.restoreVisions) end
 end
 
 local function line(hud, x1, y1, x2, y2, color)
     hud:DrawLine(x1, y1, x2, y2, color, 1.5)
 end
-local function glyph(hud, x, y, trigger, color, talk, interactive, connector, completed)
+local function glyph(hud, x, y, trigger, color, talk, interactive, connector, completed, unfinished, computer)
     if completed then
         line(hud,x-9,y,x-2,y+7,color)
         line(hud,x-2,y+7,x+11,y-9,color)
+    elseif unfinished then
+        hud:DrawRect(color,x-2.5,y-13,5,16)
+        hud:DrawRect(color,x-2.5,y+7,5,5)
+    elseif computer then
+        line(hud,x-12,y-12,x+12,y-12,color)
+        line(hud,x+12,y-12,x+12,y+3,color)
+        line(hud,x+12,y+3,x-12,y+3,color)
+        line(hud,x-12,y+3,x-12,y-12,color)
+        line(hud,x,y+3,x,y+10,color)
+        line(hud,x-7,y+10,x+7,y+10,color)
     elseif talk then
         local points = {{-12,-10},{12,-10},{12,6},{0,6},{-7,12},{-7,6},{-12,6},{-12,-10}}
         for i=1,#points-1 do
@@ -426,7 +594,7 @@ local function drawLockpick(hud, width, height)
     end
 end
 local function finite(n) return type(n) == "number" and n == n and n > -math.huge and n < math.huge end
-local function drawTarget(hud, width, height, camera, o, trigger, talk, interactive, connector, completed)
+local function drawTarget(hud, width, height, camera, o, trigger, talk, interactive, connector, completed, unfinished, computer)
     local p = position(o)
     if not p or not finite(p.X) or not finite(p.Y) or not finite(p.Z) then return end
     local dx,dy,dz = p.X-camera.X,p.Y-camera.Y,p.Z-camera.Z
@@ -439,8 +607,9 @@ local function drawTarget(hud, width, height, camera, o, trigger, talk, interact
     local vx,vy = x-width/2,y-height/2
     local scale = math.min(1,(width/2-32)/math.max(math.abs(vx),1),(height/2-32)/math.max(math.abs(vy),1))
     x,y = width/2+vx*scale,height/2+vy*scale
-    local color = completed and {R=0,G=1,B=0,A=0.9} or {R=1,G=1-math.min(distance/10000,1),B=0,A=0.9}
-    glyph(hud,x,y,trigger,color,talk,interactive,connector,completed)
+    local color = completed and {R=0,G=1,B=0,A=0.9} or unfinished and {R=1,G=0.35,B=0,A=1} or
+        {R=1,G=1-math.min(distance/10000,1),B=0,A=0.9}
+    glyph(hud,x,y,trigger,color,talk,interactive,connector,completed,unfinished,computer)
 end
 local function draw(hud, width, height)
     S.drawCalls = S.drawCalls + 1
@@ -451,6 +620,13 @@ local function draw(hud, width, height)
     local ok, playable = safety.run("World context", context)
     if not ok or not playable then
         pickDoor, pickStarted, pickFinished = nil, nil, nil
+        return
+    end
+    if G.chunks and G.chunks.open then
+        safety.run("Chunk menu draw", function()
+            local drawn, err = pcall(G.chunks.draw, hud, width, height)
+            if not drawn then pcall(G.chunks.reset); error(err) end
+        end)
         return
     end
     safety.run("Door lockpick", function() drawLockpick(hud, width, height) end)
@@ -489,10 +665,11 @@ local function draw(hud, width, height)
             local drawn, err = pcall(function()
                 local o, owner = target.object, target.owner
                 if valid(o) and valid(owner) and inVisibleLevel(owner) and not owner.bHidden and
-                        (not target.item or (valid(target.item) and not target.item._Analized)) then
+                        (not target.item or (valid(target.item) and (target.rcCar or not target.item._Analized))) then
                     if not target.talk or canTalk(target) then
-                        local completed = target.rose and owner["Done?"]
-                        drawTarget(hud,width,height,camera,o,target.trigger,target.talk,target.interactive,target.connector,completed)
+                        local completed = (target.rose and owner["Done?"]) or (target.rcCar and target.item._Analized)
+                        drawTarget(hud,width,height,camera,o,target.trigger,target.talk,target.interactive,target.connector,
+                            completed,(target.rose or target.rcCar) and not completed,target.computer)
                     end
                 end
             end)

@@ -20,6 +20,12 @@ The installer above follows the current repository build; the older **v0.1.0** r
 | --- | --- |
 | Hold **F4** for 2 seconds | Toggle cheats; release before toggling again |
 | **X** | Toggle X-ray while cheats are enabled |
+| **Backtick** | Open/close the chunk teleport menu while cheats are enabled |
+| **~ (Shift + backtick)** | Toggle noclip; move in the camera direction using normal movement bindings |
+| **Arrows / mouse wheel** in the chunk menu | Select a destination; Page Up/Down changes page |
+| **Number keys**, then **Enter** in the chunk menu | Select a destination ID, load its chunk and teleport with noclip enabled |
+| **Escape** in the chunk menu | Close and cancel a pending teleport |
+| **? (Shift + /)** | Restore scanner access, clear the inside-memory state, and reset the targeted HFS corpse's memory replay flags or the active memory's played flags while cheats are enabled |
 | **G** | Toggle the debug phaser |
 | **Left click** with phaser active | Fire at an NPC |
 | Hold the normal door interaction for **8 seconds** | Lockpick a locked door with cheats on and phaser off |
@@ -33,8 +39,10 @@ Lockpicking shows a radial after **1 second**. Releasing the interaction or chan
 
 | Icon | Meaning |
 | --- | --- |
-| Down arrow | Pickup or collectible, including collectible cards and unvisited roses |
-| Green tick | Rose already completed |
+| Down arrow | Pickup or collectible, including collectible cards |
+| Bright orange exclamation mark | Rose not yet completed or RC car not yet inspected |
+| Green tick | Completed rose or inspected RC car |
+| Computer monitor | Computer terminal, including already inspected computers |
 | Eye | Inspectable or interactive object |
 | Plug | Movable power connector |
 | Speech bubble | Door with available dialogue |
@@ -65,7 +73,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Installer.ps1
 
 This downloads checksum-verified UE4SS and a portable Inno Setup compiler, builds the native DLLs, and creates `dist/ObserverXraySetup.exe` and its checksum. No game assets are required. To build only the DLLs, run `Native/Build.ps1`.
 
-Gameplay code is in **Scripts/**, native bridges in **Native/**, and installer code in **Installer/**. F10 reloads gameplay/phaser edits; restart for native DLL or startup changes. Keep native build/signature guards intact and describe what you verified in pull requests.
+Gameplay code is in **Scripts/**, native bridges in **Native/**, and installer code in **Installer/**. F10 reloads gameplay/phaser/chunk-menu edits; restart for native DLL or startup changes. Keep native build/signature guards intact and describe what you verified in pull requests.
 
 ## Credits and license
 

@@ -22,9 +22,14 @@ function D.schema()
         local phaserSource = assert(io.open(root .. "/Scripts/phaser.lua", "r"))
         local phaserText = phaserSource:read("*a")
         phaserSource:close()
-        if text ~= rawget(_G, "ObserverToolsSource") or phaserText ~= rawget(_G, "ObserverPhaserSource") then
+        local chunksSource = assert(io.open(root .. "/Scripts/chunks.lua", "r"))
+        local chunksText = chunksSource:read("*a")
+        chunksSource:close()
+        if text ~= rawget(_G, "ObserverToolsSource") or phaserText ~= rawget(_G, "ObserverPhaserSource") or
+                chunksText ~= rawget(_G, "ObserverChunksSource") then
             assert(load(text, "@" .. root .. "/Scripts/gameplay.lua"))()(D)
             _G.ObserverPhaserSource = phaserText
+            _G.ObserverChunksSource = chunksText
         end
     end
     local path = root .. "/Diagnostics/diagnostics.txt"
@@ -43,6 +48,53 @@ function D.schema()
     local ok, err = pcall(function()
         local pc = UE.GetPlayerController()
         local mod = rawget(_G, "ObserverTools")
+        if pc and pc:IsValid() and pc.Pawn:IsValid() and
+                pc.Pawn:IsA("/Script/InteractionsModule.InteractionsCharacter") then
+            local trigger = pc.Pawn.LastVisualTriggerComp
+            local active = pc.Pawn._ActiveMinigame
+            if active and active:IsValid() and active:GetFullName():find("CarInvestigation", 1, true) then
+                trigger = active.ObjectInvestigationVisualTrigger
+            end
+            if trigger and trigger:IsValid() and (trigger:GetFullName():find("BodyInvest", 1, true) or
+                    trigger:GetFullName():find("CarInvestigation", 1, true)) then
+                if trigger:GetFullName():find("CarInvestigation", 1, true) then
+                    local item = trigger:GetOwner().InteractionItem
+                    if item and item:IsValid() then
+                        local mesh = item:GetRootMesh()
+                        f:write("\nRC ITEM id=", item:GetItemId():ToString(), " analyzed=", tostring(item._Analized),
+                            " root=", mesh and mesh:IsValid() and mesh:GetFullName() or "none", "\n")
+                        if mesh and mesh:IsValid() and mesh:IsA("/Script/Engine.StaticMeshComponent") and mesh.StaticMesh:IsValid() then
+                            f:write("RC MESH ", mesh.StaticMesh:GetFullName(), "\n")
+                        end
+                    end
+                end
+                for _, object in ipairs({trigger, trigger:GetOwner()}) do
+                    if object:IsValid() then
+                        f:write("\nINTERACTION STATE ", object:GetFullName(), "\n")
+                        local c = object:GetClass()
+                        while c:IsValid() and not c:GetFullName():find("/Script/Engine.", 1, true) do
+                            f:write("  ", c:GetFullName(), "\n")
+                            c:ForEachProperty(function(p)
+                                local key = p:GetFName():ToString()
+                                local success, value = pcall(function()
+                                    local v = object[key]
+                                    if p:IsA(PropertyTypes.ObjectProperty) then return v:GetFullName() end
+                                    if p:IsA(PropertyTypes.StrProperty) or p:IsA(PropertyTypes.NameProperty) or
+                                            p:IsA(PropertyTypes.TextProperty) then return v:ToString() end
+                                    return tostring(v)
+                                end)
+                                if success then f:write("  ", key, "=", tostring(value), "\n") end
+                            end)
+                            c:ForEachFunction(function(fn)
+                                f:write(" ", fn:GetFullName(), "\n")
+                                fn:ForEachProperty(property)
+                            end)
+                            c = c:GetSuperStruct()
+                        end
+                    end
+                end
+            end
+        end
         if pc and pc:IsValid() and mod and mod.phaser then
             local actor = mod.phaser.trace(pc)
             f:write("\nAIM ", actor and actor:IsValid() and actor:GetFullName() or "none", "\n")
@@ -105,6 +157,20 @@ function D.schema()
                 end
             end
         end
+        for _, catalog in ipairs(FindAllOf("EnumedNameListDataAsset") or {}) do
+            f:write("\nCHUNK CATALOG ", catalog:GetFullName(), "\n")
+            catalog.Values:ForEach(function(_, entry)
+                local value = entry:get()
+                f:write("  key=", value.Key, " name=", value.Value:ToString(), "\n")
+            end)
+        end
+        for _, catalog in ipairs(FindAllOf("SpawnPointDataAsset") or {}) do
+            f:write("\nSPAWN CATALOG ", catalog:GetFullName(), "\n")
+            catalog.Values:ForEach(function(_, entry)
+                local value = entry:get()
+                f:write("  key=", value.Key, " name=", value.Name:ToString(), " batch=", value.BatchKey, "\n")
+            end)
+        end
         ForEachUObject(function(o)
             local name = o:GetFullName()
             if o:IsA("/Script/CoreUObject.Enum") and (name:find("/Script/TheObserver.", 1, true) or name:find("ItemType") or name:find("Objective") or name:find("Quest")) then
@@ -113,6 +179,9 @@ function D.schema()
             end
             if (o:IsAnyClass() or o:IsA("/Script/CoreUObject.ScriptStruct")) and
                 (name:find("/Script/TheObserver.", 1, true) or name:find("/Script/Bloober", 1, true) or
+                name:find("LevelStreaming", 1, true) or name:find("LevelsStreamer", 1, true) or
+                name:find("LevelPack", 1, true) or name:find("LevelInfo", 1, true) or
+                name:find("LevelsInfoDebug", 1, true) or name:find("SpawnPoint", 1, true) or
                 name:find("/Script/InputRebinding.", 1, true) or name:find("/Script/Mai.", 1, true) or
                 name == "Class /Script/Dialog.DialogFunctions" or name == "Class /Script/Dialog.DialogManager" or
                 name:find("/Script/Camera.", 1, true) or name == "Class /Script/Engine.InputSettings" or
@@ -130,7 +199,7 @@ function D.schema()
                 end) end
             end
         end)
-        for _, class in ipairs({"ObserverSaveManager", "TheObserverSaveManager", "TheObserverGameInstance", "TheObserverGameMode", "ItemVisibleInVisionsComponent", "VarObjectiveData", "Quest", "TheObserverHUD", "Rose_C"}) do
+        for _, class in ipairs({"ObserverSaveManager", "TheObserverSaveManager", "TheObserverGameInstance", "TheObserverGameMode", "ObserverLevelsStreamer_C", "ZoneBasedLevelStreamerComponent", "DreameaterMinigame", "ItemVisibleInVisionsComponent", "VarObjectiveData", "Quest", "TheObserverHUD", "Rose_C"}) do
             for _, o in ipairs(FindAllOf(class) or {}) do
                 f:write("\nINSTANCE ", o:GetFullName(), "\n")
                 local c = o:GetClass()
