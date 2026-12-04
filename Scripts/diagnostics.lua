@@ -140,8 +140,10 @@ function D.schema()
             -- Include nearby NPCs even when their meshes ignore the aiming
             -- trace, so a wall hit does not conceal the actual target's class.
             local camera = pc.PlayerCameraManager:GetCameraLocation()
+            local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
             for _, pawn in ipairs(FindAllOf("Pawn") or {}) do
-                if pawn:IsValid() and pawn:GetWorld():GetFullName() == pc:GetWorld():GetFullName() then
+                local player = pawn:IsValid() and statics:GetPlayerController(pawn, 0) or nil
+                if player and player:IsValid() and player:GetAddress() == pc:GetAddress() then
                     local p = pawn:K2_GetActorLocation()
                     local d2 = (p.X-camera.X)^2+(p.Y-camera.Y)^2+(p.Z-camera.Z)^2
                     if d2 <= 1000^2 then

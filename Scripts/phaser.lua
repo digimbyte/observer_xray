@@ -12,6 +12,7 @@ local color = {R=0.1,G=0.8,B=1,A=1}
 local clear = {R=0,G=0,B=0,A=0}
 local settings = StaticFindObject("/Script/Engine.Default__InputSettings")
 local system = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+local statics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
 local mathLib = StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
 local meshClass = StaticFindObject("/Script/Engine.MeshComponent")
 local valid = function(o) return o and o:IsValid() end
@@ -105,9 +106,13 @@ local function npc(actor, pc)
     -- Only an NPC pawn or its directly attached actor is eligible. A wall,
     -- door, trigger, interaction object or the player's own parts never are.
     for _=1,8 do
-        if not valid(actor) or actor:GetWorld():GetFullName() ~= pc:GetWorld():GetFullName() then return end
+        if not valid(actor) then return end
+        local player = statics:GetPlayerController(actor, 0)
+        if not valid(player) or player:GetAddress() ~= pc:GetAddress() then return end
         if actor:IsA("/Script/Engine.Pawn") then
             if actor:GetAddress() == pc.Pawn:GetAddress() or actor:IsPlayerControlled() then return end
+            local actorLevel = actor:GetOuter()
+            if not valid(actorLevel) or not actorLevel:IsA("/Script/Engine.Level") or not actorLevel.bIsVisible then return end
             return actor
         end
         actor = actor:GetAttachParentActor()
@@ -123,7 +128,7 @@ local function npcIntersection(actor,start,direction,limit)
     local mesh = actor:GetComponentByClass(meshClass)
     if not valid(mesh) or not mesh:IsVisible() then return end
     local center,extent = {X=0,Y=0,Z=0},{X=0,Y=0,Z=0}
-    system:GetComponentBounds(mesh,center,extent,0)
+    system:GetComponentBounds(mesh,center,extent,{})
     if extent.X <= 0 or extent.Y <= 0 or extent.Z <= 0 then return end
     local near,far = 0,limit
     for _, axis in ipairs({"X","Y","Z"}) do
