@@ -1,0 +1,178 @@
+local D = {}
+local UE = require("UEHelpers")
+local root = debug.getinfo(1, "S").source:sub(2):gsub("[/\\]Scripts[/\\]diagnostics.lua$", "")
+D.root = root
+local sequence = 0
+function D.path(kind, extension)
+    repeat
+        sequence = sequence + 1
+        local path = root .. "/Diagnostics/" .. kind .. "_" .. os.date("%Y-%m-%d_%H-%M-%S") .. string.format("_%04d", sequence) .. extension
+        local exists = io.open(path, "rb")
+        if not exists then return path end
+        exists:close()
+    until false
+end
+
+function D.schema()
+    local mod = rawget(_G, "ObserverTools")
+    if mod then
+        local source = assert(io.open(root .. "/Scripts/gameplay.lua", "r"))
+        local text = source:read("*a")
+        source:close()
+        local phaserSource = assert(io.open(root .. "/Scripts/phaser.lua", "r"))
+        local phaserText = phaserSource:read("*a")
+        phaserSource:close()
+        if text ~= rawget(_G, "ObserverToolsSource") or phaserText ~= rawget(_G, "ObserverPhaserSource") then
+            assert(load(text, "@" .. root .. "/Scripts/gameplay.lua"))()(D)
+            _G.ObserverPhaserSource = phaserText
+        end
+    end
+    local path = root .. "/Diagnostics/diagnostics.txt"
+    local f = assert(io.open(path, "w"))
+    f:write("ObserverTools diagnostics\n", os.date("%Y-%m-%dT%H:%M:%S%z"), "\n")
+    local function property(p)
+        local line = p:GetFullName()
+        f:write("  ", line, "\n")
+        if line:find("/Script/InputRebinding.", 1, true) then
+            if p:IsA(PropertyTypes.ArrayProperty) then p = p:GetInner() end
+            if p:IsA(PropertyTypes.StructProperty) then
+                f:write("    TYPE ", p:GetStruct():GetFullName(), "\n")
+            end
+        end
+    end
+    local ok, err = pcall(function()
+        local pc = UE.GetPlayerController()
+        local mod = rawget(_G, "ObserverTools")
+        if pc and pc:IsValid() and mod and mod.phaser then
+            local actor = mod.phaser.trace(pc)
+            f:write("\nAIM ", actor and actor:IsValid() and actor:GetFullName() or "none", "\n")
+            if actor and actor:IsValid() then
+                if actor:IsA("/Game/TheObserver/environment/architecture/door/o_door_lock_01/DoorPanelSetParent.DoorPanelSetParent_C") then
+                    f:write("DOOR panelActive=", tostring(actor["IsPanelActive?"]), "\n")
+                    local trigger = actor.visualTrigger
+                    if trigger and trigger:IsValid() then
+                        f:write("DOOR triggerActive=", tostring(trigger.isVTActive), "\n")
+                    end
+                end
+                if actor:IsA("/Game/TheObserver/Blueprints/Locks/DoorUnlockMinigame_BP.DoorUnlockMinigame_BP_C") then
+                    f:write("KEYPAD code=", actor.DoorCode:ToString(), " ongoing=", tostring(actor._Ongoing),
+                        " background=", tostring(actor._BackgroundGame), " initialized=", tostring(actor.Initialized), "\n")
+                    local widget = actor.Widget
+                    if widget and widget:IsValid() then
+                        f:write("KEYPAD WIDGET ", widget:GetFullName(), " visible=", tostring(widget:IsVisible()), "\n")
+                    end
+                end
+                local c = actor:GetClass()
+                while c:IsValid() and not c:GetFullName():find("/Script/Engine.", 1, true) do
+                    f:write("  ", c:GetFullName(), "\n")
+                    c:ForEachProperty(property)
+                    c = c:GetSuperStruct()
+                end
+            end
+            -- Include nearby NPCs even when their meshes ignore the aiming
+            -- trace, so a wall hit does not conceal the actual target's class.
+            local camera = pc.PlayerCameraManager:GetCameraLocation()
+            for _, pawn in ipairs(FindAllOf("Pawn") or {}) do
+                if pawn:IsValid() and pawn:GetWorld():GetFullName() == pc:GetWorld():GetFullName() then
+                    local p = pawn:K2_GetActorLocation()
+                    local d2 = (p.X-camera.X)^2+(p.Y-camera.Y)^2+(p.Z-camera.Z)^2
+                    if d2 <= 1000^2 then
+                        f:write("\nNEARBY NPC ", pawn:GetFullName(), "\n")
+                        f:write("  collision=", tostring(pawn:GetActorEnableCollision()), " hidden=", tostring(pawn.bHidden), "\n")
+                        local c = pawn:GetClass()
+                        while c:IsValid() and not c:GetFullName():find("/Script/Engine.", 1, true) do
+                            f:write("  ", c:GetFullName(), "\n")
+                            c:ForEachProperty(property)
+                            c = c:GetSuperStruct()
+                        end
+                    end
+                end
+            end
+        end
+        ForEachUObject(function(o)
+            local name = o:GetFullName()
+            if o:IsA("/Script/CoreUObject.Enum") and (name:find("/Script/TheObserver.", 1, true) or name:find("ItemType") or name:find("Objective") or name:find("Quest")) then
+                f:write("\n", name, "\n")
+                o:ForEachName(function(n, v) f:write("  ", n:ToString(), "=", tostring(v), "\n") end)
+            end
+            if (o:IsAnyClass() or o:IsA("/Script/CoreUObject.ScriptStruct")) and
+                (name:find("/Script/TheObserver.", 1, true) or name:find("/Script/Bloober", 1, true) or
+                name:find("/Script/InputRebinding.", 1, true) or name:find("/Script/Mai.", 1, true) or
+                name == "Class /Script/Dialog.DialogFunctions" or name == "Class /Script/Dialog.DialogManager" or
+                name:find("/Script/Camera.", 1, true) or name == "Class /Script/Engine.InputSettings" or
+                (name:find("/Script/", 1, true) and (name:find("Objective") or name:find("Quest") or name:find("ItemVisibleInVisions") or name:find("InteractionItemComponent") or name:find("ScanItemComponent") or name:find("PatientCard") or name:find("ObjectAnalysis") or name:find("Collectible"))) or
+                name:find("/Script/Save", 1, true) or
+                (name:find("/Game/", 1, true) and (name:lower():find("save") or name:find("PickablePills", 1, true)))) then
+                f:write("\n", name, "\n")
+                if o:IsAnyClass() then f:write("  SUPER ", o:GetSuperStruct():GetFullName(), "\n") end
+                o:ForEachProperty(property)
+                if o:IsAnyClass() then o:ForEachFunction(function(fn)
+                    f:write(" ", fn:GetFullName(), "\n")
+                    fn:ForEachProperty(property)
+                end) end
+            end
+        end)
+        for _, class in ipairs({"ObserverSaveManager", "TheObserverSaveManager", "TheObserverGameInstance", "TheObserverGameMode", "ItemVisibleInVisionsComponent", "VarObjectiveData", "Quest", "TheObserverHUD"}) do
+            for _, o in ipairs(FindAllOf(class) or {}) do
+                f:write("\nINSTANCE ", o:GetFullName(), "\n")
+                local c = o:GetClass()
+                while c:IsValid() and not c:GetFullName():find("/Script/Engine.", 1, true) do
+                    c:ForEachProperty(function(p)
+                        local key = p:GetFName():ToString()
+                        local success, value = pcall(function()
+                            local v = o[key]
+                            if p:IsA(PropertyTypes.ObjectProperty) then return v:GetFullName() end
+                            if p:IsA(PropertyTypes.StrProperty) or p:IsA(PropertyTypes.NameProperty) or p:IsA(PropertyTypes.TextProperty) then return v:ToString() end
+                            return tostring(v)
+                        end)
+                        if success then f:write("  ", key, "=", tostring(value), "\n") end
+                    end)
+                    c = c:GetSuperStruct()
+                end
+            end
+        end
+    end)
+    if not ok then f:write("\nERROR: ", tostring(err), "\n") end
+    f:close()
+    print("[ObserverTools] Diagnostics: " .. path .. "\n")
+end
+
+function D.snapshot(state)
+    local controller = UE.GetPlayerController()
+    if controller and controller:IsValid() and controller:IsInputKeyDown({KeyName=FName("F11")}) then return end
+    if state then
+        if state.snapshotFrame == state.drawCalls then return end
+        state.snapshotFrame = state.drawCalls
+    end
+    local path = D.path("snapshot", ".txt")
+    local f = assert(io.open(path, "w"))
+    f:write("ObserverTools snapshot\n", os.date("%Y-%m-%dT%H:%M:%S%z"), "\n")
+    if state then
+        for k, v in pairs(state) do
+            if type(v) ~= "table" then f:write(k, "=", tostring(v), "\n") end
+        end
+    end
+    local pc = UE.GetPlayerController()
+    local ok, err = pcall(function()
+        if pc and pc:IsValid() then
+            f:write("controller=", pc:GetFullName(), "\nworld=", pc:GetWorld():GetFullName(), "\n")
+            local pawn = pc.Pawn
+            if pawn and pawn:IsValid() then
+                local p = pawn:K2_GetActorLocation()
+                local r = pc:GetControlRotation()
+                f:write(string.format("player=%s\nposition=%.3f,%.3f,%.3f\nrotation=%.3f,%.3f,%.3f\n",
+                    pawn:GetFullName(), p.X, p.Y, p.Z, r.Pitch, r.Yaw, r.Roll))
+            end
+            local hud = pc:GetHUD()
+            if hud and hud:IsValid() then f:write("hud=", hud:GetFullName(), "\n") end
+            local system = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+            system:ExecuteConsoleCommand(pc, 'Shot SHOWUI filename="' .. path:gsub("%.txt$", ".png") .. '"', pc)
+        end
+    end)
+    if not ok then f:write("ERROR=", tostring(err), "\n") end
+    f:close()
+    print("[ObserverTools] Snapshot: " .. path .. "\n")
+    local mod = rawget(_G, "ObserverTools")
+    if mod then mod.notify(ok and "Debug snapshot saved" or "Snapshot failed: see diagnostics") end
+end
+return D
