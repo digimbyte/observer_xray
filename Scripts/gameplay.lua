@@ -38,7 +38,7 @@ local function context()
     local name = world:GetFullName()
     if name ~= worldName then
         safety.reset()
-        worldName, targets, dirty = name, {}, true
+        worldName, targets, dirty, refreshAt = name, {}, true, 0
         keypad, keypadCode, keypadUntil = nil, nil, nil
         keypads, keypadsDirty = {}, true
         S.targets = 0
@@ -46,6 +46,61 @@ local function context()
         gm = world.AuthorityGameMode
     end
     return valid(gm) and gm:IsA("/Script/TheObserver.TheObserverGameMode") and gm:IsPlayableLevel()
+end
+
+local function updateGrabRange()
+    local multiplier = 2.2
+    local pawn = valid(pc) and pc.Pawn or nil
+    local range = G.grabRange
+    if range and (not S.cheats or range.multiplier ~= multiplier or not valid(range.pawn) or not valid(pawn) or
+            range.pawn:GetAddress() ~= pawn:GetAddress()) then
+        if valid(range.pawn) then range.pawn._MaxTriggerRange = range.original end
+        G.grabRange = nil
+    end
+    if not S.cheats or G.grabRange or not valid(pawn) or
+            not pawn:IsA("/Script/InteractionsModule.InteractionsCharacter") then return end
+    local original = pawn._MaxTriggerRange
+    assert(type(original) == "number" and original > 0, "Grab range unavailable")
+    -- Retain the original on G so F10 reloads cannot compound the multiplier.
+    G.grabRange = {pawn=pawn, original=original, multiplier=multiplier}
+    pawn._MaxTriggerRange = original * multiplier
+end
+
+-- These five fields are private native data in Steam build 7368691.
+local pickupRangeRefreshAt = 0
+local function updatePickupRange()
+    G.pickupRanges = G.pickupRanges or {}
+    if not S.cheats then
+        for _, entry in pairs(G.pickupRanges) do
+            if valid(entry.object) then entry.object._TriggerRange = entry.original end
+        end
+        G.pickupRanges = {}
+        pickupRangeRefreshAt = 0
+        return
+    end
+    local now = gameplayStatics:GetRealTimeSeconds(pc)
+    if now < pickupRangeRefreshAt then return end
+    pickupRangeRefreshAt = now + 2
+    for address, entry in pairs(G.pickupRanges) do
+        if not valid(entry.object) then G.pickupRanges[address] = nil end
+    end
+    for _, trigger in ipairs(FindAllOf("ObjectInvestigationVisualTrigger") or {}) do
+        if valid(trigger) then
+            local player = gameplayStatics:GetPlayerController(trigger, 0)
+            if valid(player) and player:GetAddress() == pc:GetAddress() then
+                local address = trigger:GetAddress()
+                local entry = G.pickupRanges[address]
+                if not entry and trigger._TriggerRange > 0 then
+                    entry = {object=trigger, original=trigger._TriggerRange}
+                    G.pickupRanges[address] = entry
+                end
+                if entry and entry.multiplier ~= 2.2 then
+                    trigger._TriggerRange = entry.original * 2.2
+                    entry.multiplier = 2.2
+                end
+            end
+        end
+    end
 end
 
 -- These five fields are private native data in Steam build 7368691.
@@ -190,6 +245,15 @@ local function refreshTargets()
             targets[#targets+1] = {object=pickup, owner=pickup, collectible=true, trigger=false}
         end
     end
+    -- Roses remain relevant after inspection: their own Done? flag tracks completion.
+    for _, rose in ipairs(FindAllOf("Rose_C") or {}) do
+        if inPlayerWorld(rose) and not seen[rose:GetAddress()] then
+            seen[rose:GetAddress()] = true
+            local item = rose.InteractionItem
+            targets[#targets+1] = {object=valid(item) and item or rose, owner=rose,
+                rose=true, collectible=true, trigger=false}
+        end
+    end
     for _, item in ipairs(FindAllOf("InteractionItemComponent") or {}) do
         if valid(item) and (item._Collectible or item._ItemType == 1 or item._Movable) and not item._Analized then
             local owner = item:GetOwner()
@@ -198,7 +262,10 @@ local function refreshTargets()
                 if not seen[address] then
                     seen[address] = true
                     local connector = owner:IsA("/Game/TheObserver/Blueprints/PoweCable/PowerCable_BP.PowerCable_BP_C")
-                    local collectible = not connector and (item._Collectible or item._ItemType == 1)
+                    -- Patient cards use the inspection component but are permanently collected.
+                    -- Class inheritance covers every placed card and its Blueprint variants.
+                    local collectible = not connector and (item._Collectible or item._ItemType == 1 or
+                        owner:IsA("/Game/TheObserver/Blueprints/Minigame/NanophagePatientCard.NanophagePatientCard_C"))
                     local anchor = item
                     if connector and valid(owner.Plug) then anchor = owner.Plug end
                     targets[#targets+1] = {object=anchor, owner=owner, item=item, collectible=collectible,
@@ -233,7 +300,7 @@ function G.toggleXray()
     if not S.cheats then notice("Cheats OFF"); return end
     S.xray = not S.xray
     safety.reset()
-    if S.xray then dirty = true else targets = {}; S.targets = 0 end
+    if S.xray then dirty, refreshAt = true, 0 else targets = {}; S.targets = 0 end
     notice(S.xray and "X-ray ON" or "X-ray OFF")
 end
 
@@ -285,8 +352,11 @@ end
 local function line(hud, x1, y1, x2, y2, color)
     hud:DrawLine(x1, y1, x2, y2, color, 1.5)
 end
-local function glyph(hud, x, y, trigger, color, talk, interactive, connector)
-    if talk then
+local function glyph(hud, x, y, trigger, color, talk, interactive, connector, completed)
+    if completed then
+        line(hud,x-9,y,x-2,y+7,color)
+        line(hud,x-2,y+7,x+11,y-9,color)
+    elseif talk then
         local points = {{-12,-10},{12,-10},{12,6},{0,6},{-7,12},{-7,6},{-12,6},{-12,-10}}
         for i=1,#points-1 do
             line(hud,x+points[i][1],y+points[i][2],x+points[i+1][1],y+points[i+1][2],color)
@@ -321,8 +391,42 @@ local function glyph(hud, x, y, trigger, color, talk, interactive, connector)
         end
     end
 end
+local pickDoor, pickStarted, pickFinished
+local function drawLockpick(hud, width, height)
+    local pawn = valid(pc) and pc.Pawn or nil
+    if not S.cheats or not valid(pawn) or not gm:IsGameForeground() or gm:IsGameMenuShown() or
+            S.gun or not pawn._MouseLeftPressed then
+        pickDoor, pickStarted, pickFinished = nil, nil, nil
+        return
+    end
+    local trigger = pawn.LastVisualTriggerComp
+    if not valid(trigger) or not trigger:IsA("/Script/InteractionsModule.DoorTriggerComponent") or
+            not trigger.isVTActive or not trigger._Locked then
+        pickDoor, pickStarted, pickFinished = nil, nil, nil
+        return
+    end
+    local now = gameplayStatics:GetRealTimeSeconds(pc)
+    if not valid(pickDoor) or pickDoor:GetAddress() ~= trigger:GetAddress() then
+        pickDoor, pickStarted, pickFinished = trigger, now, false
+    end
+    if pickFinished then return end
+    local elapsed = now - pickStarted
+    if elapsed >= 8 then
+        pickFinished = true
+        trigger:UnlockDoor()
+        return
+    end
+    if elapsed < 1 then return end
+    local cx, cy, radius = width / 2, height / 2, 24
+    local progress = elapsed / 8
+    for i = 0, 47 do
+        local a, b = (i / 48) * math.pi * 2 - math.pi / 2, ((i + 1) / 48) * math.pi * 2 - math.pi / 2
+        local color = (i + 1) / 48 <= progress and {R=1,G=0.85,B=0,A=1} or {R=0.18,G=0.18,B=0.18,A=0.9}
+        line(hud,cx+math.cos(a)*radius,cy+math.sin(a)*radius,cx+math.cos(b)*radius,cy+math.sin(b)*radius,color)
+    end
+end
 local function finite(n) return type(n) == "number" and n == n and n > -math.huge and n < math.huge end
-local function drawTarget(hud, width, height, camera, o, trigger, talk, interactive, connector)
+local function drawTarget(hud, width, height, camera, o, trigger, talk, interactive, connector, completed)
     local p = position(o)
     if not p or not finite(p.X) or not finite(p.Y) or not finite(p.Z) then return end
     local dx,dy,dz = p.X-camera.X,p.Y-camera.Y,p.Z-camera.Z
@@ -335,7 +439,8 @@ local function drawTarget(hud, width, height, camera, o, trigger, talk, interact
     local vx,vy = x-width/2,y-height/2
     local scale = math.min(1,(width/2-32)/math.max(math.abs(vx),1),(height/2-32)/math.max(math.abs(vy),1))
     x,y = width/2+vx*scale,height/2+vy*scale
-    glyph(hud,x,y,trigger,{R=1,G=1-math.min(distance/10000,1),B=0,A=0.9},talk,interactive,connector)
+    local color = completed and {R=0,G=1,B=0,A=0.9} or {R=1,G=1-math.min(distance/10000,1),B=0,A=0.9}
+    glyph(hud,x,y,trigger,color,talk,interactive,connector,completed)
 end
 local function draw(hud, width, height)
     S.drawCalls = S.drawCalls + 1
@@ -344,7 +449,13 @@ local function draw(hud, width, height)
     safety.run("Cheat input", G.tick)
     safety.run("Fire Sword", updateFireSword)
     local ok, playable = safety.run("World context", context)
-    if not ok or not playable then return end
+    if not ok or not playable then
+        pickDoor, pickStarted, pickFinished = nil, nil, nil
+        return
+    end
+    safety.run("Door lockpick", function() drawLockpick(hud, width, height) end)
+    safety.run("Grab range", updateGrabRange)
+    safety.run("Pickup range", updatePickupRange)
     if S.cheats then safety.run("Keypad", updateKeypad)
     else keypad, keypadCode, keypadUntil = nil, nil, nil end
     if G.phaser then
@@ -365,9 +476,10 @@ local function draw(hud, width, height)
     if not S.cheats or gm:IsGameMenuShown() then return end
     hud:DrawText(S.xray and "CHEATS / X-RAY" or "CHEATS", color, 24, 24, nil, 1, false)
     if not S.xray then return end
-    if dirty and os.time() >= refreshAt then
+    local now = gameplayStatics:GetRealTimeSeconds(pc)
+    if now >= refreshAt then
         safety.run("X-ray discovery", refreshTargets)
-        refreshAt = os.time() + 1
+        refreshAt = now + 2
     end
     if not valid(pc.PlayerCameraManager) then return end
     local camera = pc.PlayerCameraManager:GetCameraLocation()
@@ -379,7 +491,8 @@ local function draw(hud, width, height)
                 if valid(o) and valid(owner) and inVisibleLevel(owner) and not owner.bHidden and
                         (not target.item or (valid(target.item) and not target.item._Analized)) then
                     if not target.talk or canTalk(target) then
-                        drawTarget(hud,width,height,camera,o,target.trigger,target.talk,target.interactive,target.connector)
+                        local completed = target.rose and owner["Done?"]
+                        drawTarget(hud,width,height,camera,o,target.trigger,target.talk,target.interactive,target.connector,completed)
                     end
                 end
             end)
@@ -462,6 +575,31 @@ function G.diagnostics()
     local written, err = pcall(function()
     f:write(os.date("%Y-%m-%dT%H:%M:%S%z"), "\n")
     for k,v in pairs(S) do f:write(k,"=",tostring(v),"\n") end
+    local function interactionFields(o)
+        if not valid(o) then return end
+        f:write(" interactionObject=", o:GetFullName(), "\n")
+        if o:IsA("/Script/InteractionsModule.VisualTriggerComponent") then
+            f:write(" _TriggerRange=", tostring(o._TriggerRange),
+                " active=", tostring(o.isVTActive), " colliderConstraint=", tostring(o.UseColliderConstraint), "\n")
+        end
+    end
+    local camera, grabRange, originalRange
+    if valid(pc) then
+        if valid(pc.PlayerCameraManager) then camera = pc.PlayerCameraManager:GetCameraLocation() end
+        local pawn = pc.Pawn
+        if valid(pawn) and pawn:IsA("/Script/InteractionsModule.InteractionsCharacter") then
+            grabRange = pawn._MaxTriggerRange
+            originalRange = G.grabRange and G.grabRange.original
+            f:write("grabRangeCurrent=", tostring(grabRange), "\ngrabRangeOriginal=", tostring(originalRange), "\n")
+            if originalRange and originalRange > 0 then
+                f:write(string.format("grabRangeActualMultiplier=%.3f\n", grabRange / originalRange))
+            end
+            local trigger = pawn.LastVisualTriggerComp
+            f:write("grabTrigger=", valid(trigger) and trigger:GetFullName() or "none", "\n")
+            interactionFields(pawn._RaycastDetector)
+            interactionFields(pawn._PhysicalObjectGrabHelper)
+        end
+    end
     if valid(gm) then
         local objective = gm._CurrentObjective
         f:write("objective=",valid(objective) and objective:GetFullName() or "none","\n")
@@ -477,13 +615,28 @@ function G.diagnostics()
     for _, t in ipairs(targets) do
         if valid(t.object) then
             f:write("target=",t.object:GetFullName(),"\n")
-            if t.talk and valid(t.owner) and inVisibleLevel(t.owner) then
-                f:write(" talkAvailable=",tostring(canTalk(t)),"\n")
+            if valid(t.owner) and inVisibleLevel(t.owner) then
+                if t.talk then f:write(" talkAvailable=",tostring(canTalk(t)),"\n") end
                 local p, screen = position(t.object), {X=0,Y=0}
                 if p then
                     local projected = pc:ProjectWorldLocationToScreen(p, screen, false)
                     f:write(string.format(" markerWorld=%.3f,%.3f,%.3f screen=%.1f,%.1f projected=%s\n",
                         p.X,p.Y,p.Z,screen.X,screen.Y,tostring(projected)))
+                    if camera then
+                        local distance = math.sqrt((p.X-camera.X)^2+(p.Y-camera.Y)^2+(p.Z-camera.Z)^2)
+                        f:write(string.format(" cameraDistance=%.3f", distance))
+                        if originalRange and originalRange > 0 then
+                            f:write(string.format(" distanceInBaseRanges=%.3f", distance / originalRange))
+                        end
+                        if grabRange then f:write(" withinGrabDistance=", tostring(distance <= grabRange)) end
+                        f:write("\n")
+                        if projected and distance < 500 and t.item then
+                            interactionFields(t.owner)
+                            if t.owner:IsA("/Game/TheObserver/Blueprints/Minigame/Object_Investigation_Minigame_BP.Object_Investigation_Minigame_BP_C") then
+                                interactionFields(t.owner.ObjectInvestigationVisualTrigger)
+                            end
+                        end
+                    end
                 end
             end
         end

@@ -63,6 +63,22 @@ function D.schema()
                     end
                 end
                 local c = actor:GetClass()
+                if actor:GetFullName():find("door_fence_01_C", 1, true) then
+                    for _, component in ipairs({actor.PhysicalDoor, actor.DoorTrigger}) do
+                        if component and component:IsValid() then
+                            local componentClass = component:GetClass()
+                            while componentClass:IsValid() and not componentClass:GetFullName():find("/Script/Engine.", 1, true) do
+                                f:write("\nDOOR COMPONENT ", componentClass:GetFullName(), "\n")
+                                componentClass:ForEachProperty(property)
+                                componentClass:ForEachFunction(function(fn)
+                                    f:write(" ", fn:GetFullName(), "\n")
+                                    fn:ForEachProperty(property)
+                                end)
+                                componentClass = componentClass:GetSuperStruct()
+                            end
+                        end
+                    end
+                end
                 while c:IsValid() and not c:GetFullName():find("/Script/Engine.", 1, true) do
                     f:write("  ", c:GetFullName(), "\n")
                     c:ForEachProperty(property)
@@ -100,9 +116,11 @@ function D.schema()
                 name:find("/Script/InputRebinding.", 1, true) or name:find("/Script/Mai.", 1, true) or
                 name == "Class /Script/Dialog.DialogFunctions" or name == "Class /Script/Dialog.DialogManager" or
                 name:find("/Script/Camera.", 1, true) or name == "Class /Script/Engine.InputSettings" or
-                (name:find("/Script/", 1, true) and (name:find("Objective") or name:find("Quest") or name:find("ItemVisibleInVisions") or name:find("InteractionItemComponent") or name:find("ScanItemComponent") or name:find("PatientCard") or name:find("ObjectAnalysis") or name:find("Collectible"))) or
+                (name:find("/Script/", 1, true) and (name:find("Objective") or name:find("Quest") or name:find("ItemVisibleInVisions") or name:find("InteractionItemComponent") or name:find("ScanItemComponent") or name:find("PatientCard") or name:find("ObjectAnalysis") or name:find("Collectible") or name:find("VisualTrigger") or name:find("RaycastDetector") or name:find("PhysicalObjectGrab"))) or
                 name:find("/Script/Save", 1, true) or
-                (name:find("/Game/", 1, true) and (name:lower():find("save") or name:find("PickablePills", 1, true)))) then
+                (name:find("/Script/", 1, true) and (name:find("PhysicalDoor", 1, true) or name:find("DoorTrigger", 1, true))) or
+                (name:find("/Game/", 1, true) and (name:lower():find("save") or name:find("PickablePills", 1, true) or
+                    name:find("/Blueprints/MemoryShards/Rose.", 1, true)))) then
                 f:write("\n", name, "\n")
                 if o:IsAnyClass() then f:write("  SUPER ", o:GetSuperStruct():GetFullName(), "\n") end
                 o:ForEachProperty(property)
@@ -112,7 +130,7 @@ function D.schema()
                 end) end
             end
         end)
-        for _, class in ipairs({"ObserverSaveManager", "TheObserverSaveManager", "TheObserverGameInstance", "TheObserverGameMode", "ItemVisibleInVisionsComponent", "VarObjectiveData", "Quest", "TheObserverHUD"}) do
+        for _, class in ipairs({"ObserverSaveManager", "TheObserverSaveManager", "TheObserverGameInstance", "TheObserverGameMode", "ItemVisibleInVisionsComponent", "VarObjectiveData", "Quest", "TheObserverHUD", "Rose_C"}) do
             for _, o in ipairs(FindAllOf(class) or {}) do
                 f:write("\nINSTANCE ", o:GetFullName(), "\n")
                 local c = o:GetClass()
