@@ -14,6 +14,7 @@ local keypads, keypadsDirty = {}, true
 local gameplayStatics = StaticFindObject("/Script/Engine.Default__GameplayStatics")
 local dialogFunctions = StaticFindObject("/Script/Dialog.Default__DialogFunctions")
 local f4 = {KeyName = FName("F4")}
+local f12, f12HeldSince, f12Latched = {KeyName = FName("F12")}, nil, false
 local noclipKey, noclipHeld = {KeyName = FName("Tilde")}, false
 local restoreVisionsKey, restoreVisionsHeld = {KeyName = FName("Slash")}, false
 local leftShift, rightShift = {KeyName = FName("LeftShift")}, {KeyName = FName("RightShift")}
@@ -429,7 +430,24 @@ function G.restoreVisions()
     -- EVisionMode: Ultraviolet = 1, Laser = 2, Night = 3.
     for mode = 1, 3 do gm:EnableVision(mode) end
     gm:EnableVisions()
-    notice(memory and "Scanners restored / memory replay reset" or "Scanners restored / no memory target")
+    gm:SetSanityOverride(false)
+    local sanity = gm.SanityCounter
+    if valid(sanity) then
+        sanity:SetSanityLevel(sanity:GetMaxSanityLevel())
+        sanity:ChangeDrugsLevel(0, false)
+    end
+    pc:StopCustomFOV()
+    if valid(pc.PlayerCameraManager) then pc.PlayerCameraManager:StopAllCameraShakes(true) end
+    local post = gm:GetCustomPostProcessing()
+    if valid(post) then
+        local effects = post.ShadersData
+        effects.GlitchesIntensity = 0
+        effects.MoshEntropy = 0
+        effects.MoshNoiseContrast = 0
+        effects.MoshVelocityScale = 0
+        effects.MoshDiffusion = 0
+    end
+    notice(memory and "Scanners / sanity restored / memory replay reset" or "Scanners / sanity restored")
 end
 
 local function updateKeypad()
@@ -460,15 +478,59 @@ local function updateKeypad()
     print("[ObserverTools] Keypad code: " .. code .. "\n")
 end
 
+local function completeCollectibles()
+    local cards = FindAllOf("NanophagePatientCard_C") or {}
+    local catalog
+    for _, card in ipairs(cards) do
+        if valid(card) and valid(card.data) and card.data:IsA("/Script/Engine.DataTable") then
+            catalog = card.data
+            break
+        end
+    end
+    assert(valid(catalog), "Picture catalog unavailable; load a room containing a picture first")
+    local rows = {}
+    StaticFindObject("/Script/Engine.Default__DataTableFunctionLibrary"):GetDataTableRowNames(catalog, rows)
+    assert(#rows > 0, "Picture catalog is empty")
+    local instance = gameplayStatics:GetGameInstance(pc)
+    local observer = StaticFindObject("/Script/TheObserver.Default__TheObserverGameplayStatics")
+    for id = 0, #rows-1 do
+        if not instance:WasPatientCardCollected(id) then instance:PatientCardCollected(id) end
+    end
+    for _, kind in ipairs({"Car", "Rose"}) do
+        for id = 1, 3 do
+            observer:SetGameplayGlobalBool(pc, {GPGName=FName("Shard_" .. kind .. id .. "Collected")}, true)
+        end
+    end
+    for _, rose in ipairs(FindAllOf("Rose_C") or {}) do
+        if inPlayerWorld(rose) then rose["Done?"] = true end
+    end
+    for _, item in ipairs(FindAllOf("InteractionItemComponent") or {}) do
+        if valid(item) and inPlayerWorld(item:GetOwner()) and
+                item:GetItemId():ToString() == "Collectibles_Car" and not item._Analized then
+            item:SetItemAnalized()
+        end
+    end
+    for _, card in ipairs(cards) do
+        if inPlayerWorld(card) then
+            card:SetActorHiddenInGame(true)
+            card:SetActorEnableCollision(false)
+        end
+    end
+    dirty = true
+    notice("Pictures / RC cars / roses completed")
+end
+
 function G.tick()
     if not context() then
         f4HeldSince, noclipHeld, restoreVisionsHeld = nil, false, false
+        f12HeldSince = nil
         if G.chunks then G.chunks.reset() end
         G.disableNoclip()
         return
     end
     if not gm:IsGameForeground() then
         f4HeldSince = nil
+        f12HeldSince = nil
         if G.chunks then G.chunks.close() end
         if G.noclip then G.noclip.time = gameplayStatics:GetTimeSeconds(pc) end
         return
@@ -499,6 +561,27 @@ function G.tick()
         local ok, err = pcall(updateNoclip)
         if not ok then G.disableNoclip(); error(err) end
     end)
+    if not pc:IsInputKeyDown(f12) then
+        f12HeldSince, f12Latched = nil, false
+    elseif not S.cheats or gm:IsGameMenuShown() or gm:GetIsDreameaterLoading() or
+            (G.chunks and G.chunks.open) then
+        f12HeldSince = nil
+    elseif not f12Latched then
+        local now = gameplayStatics:GetRealTimeSeconds(pc)
+        f12HeldSince = f12HeldSince or now
+        if now - f12HeldSince >= 10 then
+            f12Latched = true
+            local ok, err = pcall(completeCollectibles)
+            if not ok then
+                safety.report("Collectibles", err)
+                if tostring(err):find("Picture catalog unavailable", 1, true) then
+                    notice("Load a room containing a picture first")
+                else
+                    notice("Collectibles failed: see diagnostics")
+                end
+            end
+        end
+    end
     if G.chunks and G.chunks.open then return end
     local restoreDown = pc:IsInputKeyDown(restoreVisionsKey)
     local restorePressed = restoreDown and not restoreVisionsHeld and

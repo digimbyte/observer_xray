@@ -19,6 +19,7 @@ The installer above follows the current repository build; the older **v0.1.0** r
 | Control | Action |
 | --- | --- |
 | Hold **F4** for 2 seconds | Toggle cheats; release before toggling again |
+| Hold **F12** for 10 seconds | Mark all pictures, RC cars and roses completed while cheats are enabled; a picture catalog must be loaded |
 | **X** | Toggle X-ray while cheats are enabled |
 | **Backtick** | Open/close the chunk teleport menu while cheats are enabled |
 | **~ (Shift + backtick)** | Toggle noclip; move in the camera direction using normal movement bindings |

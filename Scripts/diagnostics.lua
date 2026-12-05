@@ -48,6 +48,15 @@ function D.schema()
     local ok, err = pcall(function()
         local pc = UE.GetPlayerController()
         local mod = rawget(_G, "ObserverTools")
+        local globals = StaticFindObject("/Game/TheObserver/Blueprints/GameplayGlobals/GameplayGlobalsTable.GameplayGlobalsTable")
+        if globals and globals:IsValid() then
+            local names = {}
+            StaticFindObject("/Script/Engine.Default__DataTableFunctionLibrary"):GetDataTableRowNames(globals, names)
+            f:write("\nGAMEPLAY GLOBAL KEYS\n")
+            for _, name in ipairs(names) do
+                f:write("  ", name:get():ToString(), "\n")
+            end
+        end
         if pc and pc:IsValid() and pc.Pawn:IsValid() and
                 pc.Pawn:IsA("/Script/InteractionsModule.InteractionsCharacter") then
             local trigger = pc.Pawn.LastVisualTriggerComp
@@ -181,6 +190,7 @@ function D.schema()
             end
             if (o:IsAnyClass() or o:IsA("/Script/CoreUObject.ScriptStruct")) and
                 (name:find("/Script/TheObserver.", 1, true) or name:find("/Script/Bloober", 1, true) or
+                name:find("PostProcessing", 1, true) or
                 name:find("LevelStreaming", 1, true) or name:find("LevelsStreamer", 1, true) or
                 name:find("LevelPack", 1, true) or name:find("LevelInfo", 1, true) or
                 name:find("LevelsInfoDebug", 1, true) or name:find("SpawnPoint", 1, true) or
@@ -191,7 +201,7 @@ function D.schema()
                 name:find("/Script/Save", 1, true) or
                 (name:find("/Script/", 1, true) and (name:find("PhysicalDoor", 1, true) or name:find("DoorTrigger", 1, true))) or
                 (name:find("/Game/", 1, true) and (name:lower():find("save") or name:find("PickablePills", 1, true) or
-                    name:find("/Blueprints/MemoryShards/Rose.", 1, true)))) then
+                    name:find("/Blueprints/MemoryShards/Rose.", 1, true) or name:find("NanophagePatientCard", 1, true)))) then
                 f:write("\n", name, "\n")
                 if o:IsAnyClass() then f:write("  SUPER ", o:GetSuperStruct():GetFullName(), "\n") end
                 o:ForEachProperty(property)
@@ -201,7 +211,7 @@ function D.schema()
                 end) end
             end
         end)
-        for _, class in ipairs({"ObserverSaveManager", "TheObserverSaveManager", "TheObserverGameInstance", "TheObserverGameMode", "ObserverLevelsStreamer_C", "ZoneBasedLevelStreamerComponent", "DreameaterMinigame", "ItemVisibleInVisionsComponent", "VarObjectiveData", "Quest", "TheObserverHUD", "Rose_C"}) do
+        for _, class in ipairs({"CustomPostProcessingComponent", "SanityVisualizerComponent", "SanityCounterComponent", "ObserverSaveManager", "TheObserverSaveManager", "TheObserverGameInstance", "TheObserverGameMode", "ObserverLevelsStreamer_C", "ZoneBasedLevelStreamerComponent", "DreameaterMinigame", "ItemVisibleInVisionsComponent", "VarObjectiveData", "Quest", "TheObserverHUD", "Rose_C"}) do
             for _, o in ipairs(FindAllOf(class) or {}) do
                 f:write("\nINSTANCE ", o:GetFullName(), "\n")
                 local c = o:GetClass()
