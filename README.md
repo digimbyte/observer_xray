@@ -14,29 +14,57 @@ UE4SS is included. Supports **Windows 10/11 x64, Steam build 7368691**. The inst
 
 The installer above follows the current repository build; the older **v0.1.0** release does not include the latest changes. This is an unsigned preview. Some features still need in-game verification, and crashes remain under investigation.
 
-## Controls
+## Controls and tooltips
+
+Use these controls during gameplay with the game in focus. Either Shift key works for the shortcuts below.
+
+### General controls
+
+These controls work with cheats off.
+
+| Control | Action and on-screen feedback |
+| --- | --- |
+| Hold **F4** for **2 seconds** | Toggle cheats. Release before toggling again. The upper-left HUD shows `CHEATS` or `CHEATS / X-RAY` while enabled. Turning cheats off also disables X-ray and noclip. |
+| **F5** | Create a quicksave when the game allows saving. `Saved` shows the timestamp. If you see `Cannot quicksave here`, close the game menu or wait until saving is allowed. |
+| **F9** | Save a player snapshot and request a screenshot including the HUD in `Diagnostics`. Look for `Debug snapshot saved`. |
+| **F10** | Reload changed gameplay scripts and write diagnostic reports. Look for `Diagnostics saved`. |
+| **G** | Toggle the debug phaser. A cyan crosshair appears while it is active. Press **G** again to restore normal left-click actions. |
+| **Left click** with the phaser active | Fire once at the crosshair. The cyan line shows the shot. **Removing a quest NPC can block progress.** Some scripted creatures are unaffected. |
+| **M** | Toggle the minimap. Teal shows scanned floor, the triangle shows your facing direction, red boxes mark locked doors and green boxes mark unlocked doors. The map fills in as you move with it open. |
+
+### Cheats enabled
+
+Hold **F4** until you see `Cheats ON`. These controls work independently of X-ray.
+
+| Control | Action and on-screen feedback |
+| --- | --- |
+| **X** | Toggle X-ray markers. The HUD changes between `CHEATS` and `CHEATS / X-RAY`. |
+| **Backtick** (<kbd>&#96;</kbd>) | Open or close [Chunk Teleport](#chunk-teleport). Use the key without Shift. |
+| Hold **/** for **1 second** | Toggle noclip without Shift. Release **/** before toggling again. Use normal movement keys to fly. Look up or down and move forward to climb or descend. Watch for `Noclip ON` or `Noclip OFF`. |
+| **Shift + /** (**?**) | Restore ultraviolet, laser and night vision, refill sanity, clear the inside-memory state and stop camera shake, custom FOV and glitch effects. Aim at a memory or HFS corpse to reset its replay flags. Otherwise the active memory is used if available. The notice adds `memory replay reset` when successful. |
+| Hold **Left mouse button** on a locked door for **8 seconds** | Turn the phaser off first. A yellow progress ring appears after **1 second**. Keep aiming at the same door until it unlocks. Releasing the button or changing targets cancels the attempt. |
+| Hold **F12** for **10 seconds** | **Marks all pictures, RC cars and roses complete.** Close both the game and teleport menus first. If you see `Load a room containing a picture first`, enter a room with a picture, release **F12** and try again. Success displays `Pictures / RC cars / roses completed`. |
+
+Cheats automatically extend pickup and grab reach to **2.2×**, display keypad codes in pink/red for **10 seconds** when you open a keypad, and keep Fire Sword active in its minigame. Turning cheats off restores normal reach.
+
+### Chunk Teleport
+
+Press **Backtick** with cheats enabled during normal gameplay. Select a row or enter its **Destination ID**. The **Chunk / State** column shows the chunk number and whether it is loaded, loading or unloaded. Use the destination ID for teleporting.
 
 | Control | Action |
 | --- | --- |
-| Hold **F4** for 2 seconds | Toggle cheats; release before toggling again |
-| Hold **F12** for 10 seconds | Mark all pictures, RC cars and roses completed while cheats are enabled; a picture catalog must be loaded |
-| **X** | Toggle X-ray while cheats are enabled |
-| **Backtick** | Open/close the chunk teleport menu while cheats are enabled |
-| **~ (Shift + backtick)** | Toggle noclip; move in the camera direction using normal movement bindings |
-| **Arrows / mouse wheel** in the chunk menu | Select a destination; Page Up/Down changes page |
-| **Number keys**, then **Enter** in the chunk menu | Select a destination ID, load its chunk and teleport with noclip enabled |
-| **Escape** in the chunk menu | Close and cancel a pending teleport |
-| **? (Shift + /)** | Restore scanner access, clear the inside-memory state, and reset the targeted HFS corpse's memory replay flags or the active memory's played flags while cheats are enabled |
-| **G** | Toggle the debug phaser |
-| **Left click** with phaser active | Fire at an NPC |
-| Hold the normal door interaction for **8 seconds** | Lockpick a locked door with cheats on and phaser off |
-| **F5** | Create a quicksave where supported |
-| **F9** | Save a screenshot and player snapshot |
-| **F10** | Save diagnostics and reload gameplay changes |
+| **↑ / ←** or scroll up | Select the previous destination. |
+| **↓ / →** or scroll down | Select the next destination. |
+| **Page Up / Page Down** | Move one page up or down. |
+| **Home / End** | Jump to the first or last destination. |
+| **0–9** on the number row or numpad | Replace the selected ID by typing up to six digits. The underscore marks the input position. |
+| **Backspace** | Delete the last digit. |
+| **Enter** | Load the selected or typed destination and teleport. The menu closes on success and **noclip turns on**. Hold **/** for **1 second** to turn it off. |
+| **Escape** or **Backtick** | Close the menu and cancel any pending teleport. |
 
-Lockpicking shows a radial after **1 second**. Releasing the interaction or changing targets cancels the hold. Supported doors use the game's native unlock action.
+`Unknown destination ID` means the number does not match a listed destination. While `Loading` is displayed, you can still cancel. `Chunk load timed out` means the destination was unavailable after **30 seconds**.
 
-## X-ray markers
+### X-ray markers
 
 | Icon | Meaning |
 | --- | --- |
@@ -49,11 +77,22 @@ Lockpicking shows a radial after **1 second**. Releasing the interaction or chan
 | Speech bubble | Door with available dialogue |
 | Square with triangle | Interaction trigger |
 
-Markers refresh every **2 seconds** as rooms load and unload. NPCs are not marked as collectibles.
+Markers refresh every **2 seconds** as rooms load and unload. Markers at the screen edge point toward off-screen targets. Most icons shift from yellow nearby to red farther away. The orange exclamation mark and green tick keep their completion colors. NPCs are not marked as collectibles.
 
-With cheats enabled, pickup reach increases to **2.2×**, opened keypad codes appear in pink/red for **10 seconds**, and Fire Sword stays active in its minigame. Disabling cheats restores normal pickup ranges.
+### HUD messages
 
-The phaser removes supported NPC actors. Scripted creatures may not be supported, and removing quest NPCs can block progress.
+| Message | Meaning |
+| --- | --- |
+| `ObserverTools ready` | The mod has loaded. |
+| `Cheats OFF` | Cheats are disabled. Hold **F4** for **2 seconds** to enable them. |
+| `Phaser ON` / `Phaser OFF` | Left click switches between firing and normal interaction. |
+| `Scanners / sanity restored` | Recovery ran. Only the longer message ending in `memory replay reset` confirms a replay reset. |
+| `Teleported: … / noclip ON` | You arrived at the named destination with noclip enabled. |
+| `Noclip unavailable: movement missing` | The current character lacks the movement controls needed for flight. |
+| `Phaser unavailable: input bindings missing` | The game’s input bindings are unavailable. The phaser stayed off. |
+| `Quicksave unavailable` | The message identifies an unsupported game build, missing save manager or missing current save. |
+| `Quicksave failed: could not write save file` | The mod could not write the quicksave to disk. |
+| `Chunk menu error`, `Phaser error`, `Collectibles failed` or `Snapshot failed` | Check the mod’s `Diagnostics` folder for the error or snapshot report. |
 
 ## Saves, troubleshooting, and removal
 
@@ -74,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Installer.ps1
 
 This downloads checksum-verified UE4SS and a portable Inno Setup compiler, builds the native DLLs, and creates `dist/ObserverXraySetup.exe` and its checksum. No game assets are required. To build only the DLLs, run `Native/Build.ps1`.
 
-Gameplay code is in **Scripts/**, native bridges in **Native/**, and installer code in **Installer/**. F10 reloads gameplay/phaser/chunk-menu edits; restart for native DLL or startup changes. Keep native build/signature guards intact and describe what you verified in pull requests.
+Gameplay code is in **Scripts/**, native bridges in **Native/**, and installer code in **Installer/**. F10 reloads gameplay, phaser, chunk menu and minimap edits. Restart for native DLL or startup changes. Keep native build/signature guards intact and describe what you verified in pull requests.
 
 ## Credits and license
 

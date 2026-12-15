@@ -25,11 +25,16 @@ function D.schema()
         local chunksSource = assert(io.open(root .. "/Scripts/chunks.lua", "r"))
         local chunksText = chunksSource:read("*a")
         chunksSource:close()
+        local mapSource = assert(io.open(root .. "/Scripts/minimap.lua", "r"))
+        local mapText = mapSource:read("*a")
+        mapSource:close()
         if text ~= rawget(_G, "ObserverToolsSource") or phaserText ~= rawget(_G, "ObserverPhaserSource") or
-                chunksText ~= rawget(_G, "ObserverChunksSource") then
+                chunksText ~= rawget(_G, "ObserverChunksSource") or
+                mapText ~= rawget(_G, "ObserverMinimapSource") then
             assert(load(text, "@" .. root .. "/Scripts/gameplay.lua"))()(D)
             _G.ObserverPhaserSource = phaserText
             _G.ObserverChunksSource = chunksText
+            _G.ObserverMinimapSource = mapText
         end
     end
     local path = root .. "/Diagnostics/diagnostics.txt"

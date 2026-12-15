@@ -15,8 +15,7 @@ local gameplayStatics = StaticFindObject("/Script/Engine.Default__GameplayStatic
 local dialogFunctions = StaticFindObject("/Script/Dialog.Default__DialogFunctions")
 local f4 = {KeyName = FName("F4")}
 local f12, f12HeldSince, f12Latched = {KeyName = FName("F12")}, nil, false
-local noclipKey, noclipHeld = {KeyName = FName("Tilde")}, false
-local restoreVisionsKey, restoreVisionsHeld = {KeyName = FName("Slash")}, false
+local slashKey, slashHeld, noclipHeldSince = {KeyName = FName("Slash")}, false, nil
 local leftShift, rightShift = {KeyName = FName("LeftShift")}, {KeyName = FName("RightShift")}
 local mathLib = StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
 
@@ -35,6 +34,7 @@ local function notice(message)
 end
 G.notify = notice
 safety.run("Phaser load", function() G.phaser = assert(loadfile(D.root .. "/Scripts/phaser.lua"))()(G) end)
+safety.run("Minimap load", function() G.minimap = assert(loadfile(D.root .. "/Scripts/minimap.lua"))()(G) end)
 function G.disableNoclip()
     local flight = G.noclip
     if not flight then return end
@@ -87,10 +87,6 @@ end
 safety.run("Chunk menu load", function() G.chunks = assert(loadfile(D.root .. "/Scripts/chunks.lua"))()(G) end)
 
 local function updateNoclip()
-    local down = pc:IsInputKeyDown(noclipKey)
-    local pressed = down and not noclipHeld and
-        (pc:IsInputKeyDown(leftShift) or pc:IsInputKeyDown(rightShift))
-    noclipHeld = down
     local pawn = pc.Pawn
     local playable = S.cheats and gm:IsGameForeground() and not gm:IsGameMenuShown() and
         not gm:GetIsDreameaterLoading() and not pc._IsInCutscene and not pc._IsInDialog and
@@ -98,15 +94,13 @@ local function updateNoclip()
         pawn:IsA("/Script/Camera.FppCharacter") and valid(pc.PlayerCameraManager)
     if G.noclip and (not S.cheats or not valid(G.noclip.pawn) or not valid(pawn) or
             G.noclip.pawn:GetAddress() ~= pawn:GetAddress()) then G.disableNoclip() end
-    if not playable then
+    if not playable or (G.chunks and G.chunks.open) then
+        noclipHeldSince = nil
         if G.noclip then G.noclip.time = gameplayStatics:GetTimeSeconds(pc) end
         return
     end
-    if G.chunks and G.chunks.open then
-        if G.noclip then G.noclip.time = gameplayStatics:GetTimeSeconds(pc) end
-        return
-    end
-    if pressed then
+    if noclipHeldSince and gameplayStatics:GetRealTimeSeconds(pc) - noclipHeldSince >= 1 then
+        noclipHeldSince = nil
         if G.noclip then
             G.disableNoclip()
             notice("Noclip OFF")
@@ -522,14 +516,14 @@ end
 
 function G.tick()
     if not context() then
-        f4HeldSince, noclipHeld, restoreVisionsHeld = nil, false, false
+        f4HeldSince, noclipHeldSince, slashHeld = nil, nil, false
         f12HeldSince = nil
         if G.chunks then G.chunks.reset() end
         G.disableNoclip()
         return
     end
     if not gm:IsGameForeground() then
-        f4HeldSince = nil
+        f4HeldSince, noclipHeldSince = nil, nil
         f12HeldSince = nil
         if G.chunks then G.chunks.close() end
         if G.noclip then G.noclip.time = gameplayStatics:GetTimeSeconds(pc) end
@@ -557,6 +551,15 @@ function G.tick()
             end
         end)
     end
+    local slashDown = pc:IsInputKeyDown(slashKey)
+    local slashPressed = slashDown and not slashHeld
+    slashHeld = slashDown
+    local shifted = slashDown and (pc:IsInputKeyDown(leftShift) or pc:IsInputKeyDown(rightShift))
+    if not slashDown or shifted then
+        noclipHeldSince = nil
+    elseif slashPressed then
+        noclipHeldSince = gameplayStatics:GetRealTimeSeconds(pc)
+    end
     safety.run("Noclip", function()
         local ok, err = pcall(updateNoclip)
         if not ok then G.disableNoclip(); error(err) end
@@ -583,11 +586,7 @@ function G.tick()
         end
     end
     if G.chunks and G.chunks.open then return end
-    local restoreDown = pc:IsInputKeyDown(restoreVisionsKey)
-    local restorePressed = restoreDown and not restoreVisionsHeld and
-        (pc:IsInputKeyDown(leftShift) or pc:IsInputKeyDown(rightShift))
-    restoreVisionsHeld = restoreDown
-    if restorePressed then safety.run("Restore scanners", G.restoreVisions) end
+    if slashPressed and shifted then safety.run("Restore scanners", G.restoreVisions) end
 end
 
 local function line(hud, x1, y1, x2, y2, color)
@@ -711,6 +710,9 @@ local function draw(hud, width, height)
             if not drawn then pcall(G.chunks.reset); error(err) end
         end)
         return
+    end
+    if G.minimap then
+        safety.run("Minimap", function() G.minimap.draw(hud,width,height,pc,gm) end)
     end
     safety.run("Door lockpick", function() drawLockpick(hud, width, height) end)
     safety.run("Grab range", updateGrabRange)
