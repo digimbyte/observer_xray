@@ -27,7 +27,7 @@ These controls work with cheats off.
 | Hold **F4** for **2 seconds** | Toggle cheats. Release before toggling again. The upper-left HUD shows `CHEATS` or `CHEATS / X-RAY` while enabled. Turning cheats off also disables X-ray and noclip. |
 | **F5** | Create a quicksave when the game allows saving. `Saved` shows the timestamp. If you see `Cannot quicksave here`, close the game menu or wait until saving is allowed. |
 | **F9** | Save a player snapshot and request a screenshot including the HUD in `Diagnostics`. Look for `Debug snapshot saved`. |
-| **F10** | Reload changed gameplay scripts and write diagnostic reports. Look for `Diagnostics saved`. |
+| **F10** | Hot-reload changes to gameplay, noclip, teleport, minimap and phaser scripts and save diagnostics. Look for `Diagnostics saved`. Restart the game for native DLL or startup script changes. |
 | **G** | Toggle the debug phaser. A cyan crosshair appears while it is active. Press **G** again to restore normal left-click actions. |
 | **Left click** with the phaser active | Fire once at the crosshair. The cyan line shows the shot. **Removing a quest NPC can block progress.** Some scripted creatures are unaffected. |
 | **M** | Toggle the minimap. Teal shows scanned floor, the triangle shows your facing direction, red boxes mark locked doors and green boxes mark unlocked doors. The map fills in as you move with it open. |
@@ -61,6 +61,8 @@ Press **Backtick** with cheats enabled during normal gameplay. Select a row or e
 | **Backspace** | Delete the last digit. |
 | **Enter** | Load the selected or typed destination and teleport. The menu closes on success and **noclip turns on**. Hold **/** for **1 second** to turn it off. |
 | **Escape** or **Backtick** | Close the menu and cancel any pending teleport. |
+
+Turning off noclip or cheats keeps the destination loaded so you can walk on its floor. If you have script changes to load, press **F10** before teleporting. Reloading the scripts resets the teleport menu and can unload the destination.
 
 `Unknown destination ID` means the number does not match a listed destination. While `Loading` is displayed, you can still cancel. `Chunk load timed out` means the destination was unavailable after **30 seconds**.
 

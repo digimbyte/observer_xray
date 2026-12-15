@@ -44,7 +44,6 @@ function G.disableNoclip()
         flight.movement:SetMovementMode(flight.mode, flight.customMode)
     end
     G.noclip, S.noclip = nil, false
-    if G.chunks then G.chunks.release() end
 end
 local function context()
     if not valid(pc) then pc = UE.GetPlayerController() end
@@ -126,7 +125,10 @@ local function updateNoclip()
 end
 
 if not S.noclipMapHookInstalled then
-    RegisterLoadMapPreHook(function() G.disableNoclip() end)
+    RegisterLoadMapPreHook(function()
+        G.disableNoclip()
+        if G.chunks then G.chunks.reset() end
+    end)
     S.noclipMapHookInstalled = true
 end
 

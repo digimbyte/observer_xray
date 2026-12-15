@@ -122,6 +122,7 @@ local function finishLoading()
     if previous and previous.batch == pending.batch then
         pending.owned, previous.owned = previous.owned, false
     end
+    -- Keep the destination's floor collision loaded even after noclip or cheats turn off.
     C.current, C.pending = pending, nil
     release(previous)
     C.close()
@@ -146,7 +147,6 @@ function C.tick(pc, gm)
         not pc._IsInvestigatingObject and valid(pc.Pawn)
     if not playable then
         if C.open then C.close() end
-        if not G.state.cheats then C.release() end
         return
     end
     if toggle then
